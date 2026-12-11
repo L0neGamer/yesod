@@ -360,14 +360,13 @@ parentRouteCon name pieces tyargs =
     toSingle Static{}      = []
     toSingle (Dynamic typ) = [typ]
 
--- | The deriving context for a child\/subroute datatype. If the route opts have
--- enabled parameterized sub routes, then we pass the context to the subroute.
--- Else, we discard the context.
---
--- Previously the helper here discarded the context if there were no tyargs;
--- that means contexts like `SubsiteClass SubsiteData` were being discarded.
-nullifyWhenNoParam :: RouteOpts -> Cxt -> Cxt
-nullifyWhenNoParam opts = if roParameterizedSubroute opts then id else const []
+-- | A focused child can carry the site's type arguments with the default
+-- options. An explicit opt-in also preserves concrete constraints on a site
+-- with no type arguments.
+childDerivCxt :: RouteOpts -> TyArgs -> Cxt -> Cxt
+childDerivCxt opts childArgs cxt
+    | hasTyArgs childArgs || roParameterizedSubroute opts = cxt
+    | otherwise = []
 
 -- | Generate the constructors of a route data type, with custom
 -- 'RouteOpts'.
@@ -409,8 +408,7 @@ mkRouteConsOpts opts cxt origTyargs master resourceTrees = do
             InlineCompat    -> NoTyArgs
     subrouteDecTypeArgs = fmap plainTVCompat (tyArgsBinders tyargs)
 
-    -- Derives for the child (subroute) datatypes. See 'nullifyWhenNoParam'.
-    childCxt = nullifyWhenNoParam opts cxt
+    childCxt = childDerivCxt opts tyargs cxt
     (inlineDerives, mkStandaloneDerives) = getDerivesFor opts childCxt
 
     mkRouteConsOpts' :: [Piece Type] -> [ResourceTree Type] -> Q ([Con], [Dec])
@@ -893,8 +891,7 @@ mkRenderRouteNestedInstanceD instCxt childRouteType parentSiteRHS parentArgsT cl
 nestedChildDataAndInstance
     :: RouteOpts
     -> Cxt           -- ^ instance context for the @RenderRouteNested@ instance
-    -> Cxt           -- ^ deriving context for the child datatype (nullified when
-                     --   the child carries no type arguments; see 'mkRouteConsOpts')
+    -> Cxt           -- ^ deriving context for the child datatype (see 'childDerivCxt')
     -> TyArgs        -- ^ type arguments carried by the child datatype
     -> Type          -- ^ the @ParentSite@ right-hand side (the foundation type)
     -> Name          -- ^ the child datatype name
@@ -940,8 +937,7 @@ mkRenderRouteNestedInstanceOpts routeOpts cxt tyargs typ prepieces target ress =
     -- followed by the declarations for any nested children.
     (<> childDecs) <$> targetDecs
   where
-    -- The focused datatype carries the site's type arguments. See 'nullifyWhenNoParam'.
-    childCxt = nullifyWhenNoParam routeOpts cxt
+    childCxt = childDerivCxt routeOpts tyargs cxt
 
     -- Generate constructors and nested-instance declarations for the children
     -- of the focused target. Structurally similar to 'mkRouteConsOpts'' inner
