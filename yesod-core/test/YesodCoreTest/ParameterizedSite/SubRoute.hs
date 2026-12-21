@@ -78,3 +78,11 @@ getAwayR key1 = do
             <p>
                 Stub #{show x} #{show key1}
         |]
+
+-- Focusing on a route gives its datatype the site's type arguments even with
+-- defaultOpts. Deriving Eq, Show and Read for the leaf needs SiteClass p.
+mkYesodDataOpts (setFocusOnNestedRoute "FocusedR" defaultOpts)
+    "(SiteClass p) => SubRoute p v" [parseRoutes|
+/focused FocusedR:
+    /#{Key p} FocusedKeyR GET
+|]
